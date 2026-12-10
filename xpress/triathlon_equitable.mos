@@ -16,10 +16,11 @@ declarations
   T: array(ATH) of linctr      ! temps total de chaque specialiste (s)
 end-declarations
 
+! Lignes = specialiste (S, B, R), colonnes = discipline (S, B, R)
 p::(["S","B","R"],["S","B","R"])[
-  710.894 90.388 352.659,
-  1225.679 78.968 273.536,
-  1292.534 91.233 206.677]
+   710.894, 90.388, 352.659,
+  1225.679, 78.968, 273.536,
+  1292.534, 91.233, 206.677]
 
 dmin::(["S","B","R"])[0.75, 20, 5]     ! au moins un format sprint
 dmax::(["S","B","R"])[15, 250, 60]     ! limites de securite / organisation
