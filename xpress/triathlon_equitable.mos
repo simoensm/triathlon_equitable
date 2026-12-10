@@ -1,0 +1,45 @@
+model TriathlonEquitable
+! Programme lineaire (Xpress Mosel) : distances d'un triathlon equitable.
+! Allures p(k,j) en s/km du specialiste k dans la discipline j, figees au point
+! de fonctionnement du modele non lineaire (Riegel + fatigue) pour H = 8 h.
+! Generer de nouvelles allures avec model.py puis relancer = programmation lineaire successive.
+uses "mmxprs"
+
+declarations
+  ATH = {"S","B","R"}          ! specialistes : nageur, cycliste, coureur
+  DIS = {"S","B","R"}          ! disciplines  : nage, velo, course
+  p: array(ATH,DIS) of real    ! allure (s/km)
+  dmin, dmax: array(DIS) of real
+  H = 8*3600                   ! duree cible (s)
+  d: array(DIS) of mpvar       ! distances (km)
+  z: mpvar                     ! ecart maximal entre deux specialistes (s)
+  T: array(ATH) of linctr      ! temps total de chaque specialiste (s)
+end-declarations
+
+p::(["S","B","R"],["S","B","R"])[
+  710.894 90.388 352.659,
+  1225.679 78.968 273.536,
+  1292.534 91.233 206.677]
+
+dmin::(["S","B","R"])[0.75, 20, 5]     ! au moins un format sprint
+dmax::(["S","B","R"])[15, 250, 60]     ! limites de securite / organisation
+
+forall(j in DIS) do
+  d(j) >= dmin(j); d(j) <= dmax(j)
+end-do
+
+! Temps total de chaque specialiste
+forall(k in ATH) T(k):= sum(j in DIS) p(k,j)*d(j)
+
+! Ecart entre chaque paire <= z
+forall(k in ATH, l in ATH | k <> l) T(k) - T(l) <= z
+
+! Duree moyenne fixee
+(1/3)*sum(k in ATH) T(k) = H
+
+minimize(z)
+
+writeln("Ecart max (s) : ", getobjval)
+forall(j in DIS) writeln(j, " : ", strfmt(getsol(d(j)),8,2), " km")
+forall(k in ATH) writeln("Temps ", k, " : ", strfmt(getsol(T(k))/3600,6,3), " h")
+end-model
