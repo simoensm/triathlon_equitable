@@ -4,3 +4,12 @@ __pycache__/
 .venv/
 venv/
 .ipynb_checkpoints/
+optimisation/out/
+.c9/
+*.aux
+*.log
+*.out
+*.synctex.gz
+*.fls
+*.fdb_latexmk
+*.pdf

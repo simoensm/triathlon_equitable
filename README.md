@@ -35,7 +35,9 @@ Tous les paramètres sont en tête de `model.py`.
 ```
 model.py                     modèle, résolution, Monte Carlo, sensibilité, validation
 figures.py                   figures de l'article
-xpress/triathlon_equitable.mos  version programme linéaire (FICO Xpress Mosel)
+optimisation/triathlon_lp.py       programme linéaire successif, API Python de FICO Xpress
+optimisation/triathlon_equitable.mos  même programme linéaire en Mosel (allures figées, H = 8 h)
+docs/triathlon_equitable.tex   article complet (LaTeX), figures lues dans figures/
 results/results.json         sorties de model.py
 figures/                     sorties de figures.py
 ```
@@ -50,7 +52,16 @@ python model.py
 python figures.py
 ```
 
-Version Xpress : ouvrir `xpress/triathlon_equitable.mos` dans Xpress Workbench et lancer. Les allures `p(k,j)` sont celles du point solution H = 8 h ; pour un autre format, les recalculer avec `model.py` puis relancer (programmation linéaire successive).
+Version Xpress (Python) : `pip install xpress` installe le solveur avec la licence Community gratuite, largement suffisante pour ce modèle.
+
+```bash
+python optimisation/triathlon_lp.py --hours 8 --community   # licence Community du paquet pip
+python optimisation/triathlon_lp.py --hours 2 --solver scipy   # sans Xpress
+```
+
+Le script recalcule les allures `p(k,j)` avec `model.py`, résout le programme linéaire, puis recommence avec les nouvelles distances jusqu'à convergence (programmation linéaire successive, environ 10 itérations).
+
+Version Mosel : `optimisation/triathlon_equitable.mos`, avec les allures figées au point solution H = 8 h.
 
 ## Limites
 

@@ -1,0 +1,453 @@
+\documentclass[11pt,a4paper]{article}
+
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage[french]{babel}
+\usepackage{lmodern}
+\usepackage{amsmath,amssymb,amsthm}
+\usepackage{mathtools}
+\usepackage{booktabs}
+\usepackage{graphicx}
+\usepackage{float}
+\usepackage{geometry}
+\usepackage[hidelinks]{hyperref}
+\geometry{margin=2.5cm}
+\graphicspath{{../figures/}}
+
+\newtheorem{definition}{D\'efinition}
+\newtheorem{proposition}{Proposition}
+\theoremstyle{remark}
+\newtheorem*{remarque}{Remarque}
+
+\newcommand{\K}{\mathcal{K}}
+\newcommand{\J}{\mathcal{J}}
+\newcommand{\R}{\mathbb{R}}
+\newcommand{\Prob}{\mathbb{P}}
+\DeclareMathOperator{\med}{med}
+
+\title{Le triathlon \'equitable\\[0.3em]
+\large Quelles distances pour que nageur, cycliste et coureur aient les m\^emes chances de victoire ?}
+\author{Mathias Simoens}
+\date{D\'ecembre 2026}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+Les distances des triathlons actuels sont h\'erit\'ees de l'histoire et non optimis\'ees : la nage n'y repr\'esente qu'environ 11\,\% du temps de course des professionnels. Nous cherchons les distances de nage, de v\'elo et de course \`a pied qui donneraient au meilleur nageur, au meilleur cycliste et au meilleur coureur du monde la m\^eme probabilit\'e (1/3) de gagner. Le mod\`ele combine les performances r\'ecentes de trois champions de r\'ef\'erence, une loi d'endurance de Riegel par discipline, une matrice de transfert entre disciplines construite \`a partir de la litt\'erature en physiologie de l'exercice, et un terme de fatigue cumul\'ee. Il est formul\'e comme un programme non lin\'eaire min-max, r\'esolu par programmation lin\'eaire successive (FICO Xpress), puis comme un programme stochastique r\'esolu par approximation d'\'echantillon sur 20\,000 sc\'enarios. Pour une course d'environ 8~h, le format \'equitable mesure environ 8~km de nage, 136~km de v\'elo et 32~km de course ; pour 2~h, 2,3 / 38 / 9,6~km. Par rapport aux formats actuels, la nage doit \^etre environ doubl\'ee et le v\'elo et la course r\'eduits d'environ un quart. La longueur de la nage est robuste aux hypoth\`eses ; le partage entre v\'elo et course d\'epend fortement du niveau en natation du cycliste et du coureur, une donn\'ee qui reste \`a mesurer.
+\end{abstract}
+
+%======================================================================
+\section{Introduction}
+
+L'Ironman est n\'e en 1978 \`a Hawa\"i de l'addition de trois \'epreuves existantes : une travers\'ee \`a la nage, un tour cycliste de l'\^ile et un marathon. Les formats d\'eriv\'es (olympique, 70.3) ont repris des distances arrondies sans chercher \`a \'equilibrer les disciplines. Il en r\'esulte un d\'es\'equilibre marqu\'e. Au Challenge Roth 2026, le vainqueur Sam Laidlow a termin\'e en 7:21:04 avec 46:57 de nage, 3:54:58 de v\'elo et 2:36:53 de course \cite{roth2026} : la nage repr\'esente environ 11\,\% du temps de course, contre 53\,\% pour le v\'elo et 36\,\% pour la course.
+
+Les analyses de r\'esultats confirment que la nage p\`ese peu dans le classement final. Sur 16\,611 r\'esultats de professionnels en Ironman 70.3, la corr\'elation entre le temps final et le temps de segment vaut 0,85 pour le v\'elo, 0,75 \`a 0,82 pour la course et seulement 0,46 \`a 0,63 pour la nage \cite{frontiers2024}. Le m\^eme constat est fait en Ironman complet, o\`u le v\'elo est la discipline la plus d\'ecisive, et en distance olympique, o\`u c'est la course \cite{scirep2023}.
+
+\paragraph{Question de recherche.} Quelles distances de nage, de v\'elo et de course \`a pied donneraient au meilleur nageur, au meilleur cycliste et au meilleur coureur du monde la m\^eme probabilit\'e de remporter un triathlon ?
+
+\paragraph{Pourquoi ne pas simplement \'egaliser les dur\'ees ?} Un format o\`u chaque segment prend le m\^eme temps au meilleur sp\'ecialiste para\^it naturel, mais il ignore que les sp\'ecialistes ne sont pas \'egalement faibles hors de leur discipline : un cycliste court mieux qu'il ne nage. Nous montrons (section~\ref{sec:resultats}) qu'un tel format d\'efavorise nettement le cycliste. Le c\oe ur du mod\`ele est donc une \emph{matrice de transfert} entre disciplines.
+
+\paragraph{Contribution.} (i) Une formulation math\'ematique du probl\`eme sous forme d\'eterministe et stochastique ; (ii) une calibration sur les meilleures performances r\'ecentes et sur la litt\'erature physiologique ; (iii) une analyse de sensibilit\'e qui identifie les param\`etres dont d\'epend la r\'eponse ; (iv) un code ouvert permettant de refaire tous les calculs.
+
+%======================================================================
+\section{Donn\'ees : choix des athl\`etes de r\'ef\'erence}
+\label{sec:athletes}
+
+Chaque athl\`ete est retenu selon le m\^eme crit\`ere : le titre ou le record le plus r\'ecent dans l'\'epreuve d'endurance individuelle la plus proche des conditions d'un triathlon, c'est-\`a-dire un effort long, en solitaire, sur parcours neutre. Les \'epreuves courtes (1\,500~m en bassin, piste) et les courses en peloton sont \'ecart\'ees.
+
+\begin{table}[H]
+\centering
+\caption{Athl\`etes et performances de r\'ef\'erence.}
+\label{tab:ref}
+\small
+\begin{tabular}{@{}lp{2.4cm}p{5.4cm}p{5.4cm}@{}}
+\toprule
+Discipline & Athl\`ete & Performance & Justification \\
+\midrule
+Nage & F.~Wellbrock (GER) & 10~km eau libre en 1:59:55,5, champion du monde, Singapour 2025 \cite{wellbrock2025} & Seule \'epreuve de nage longue en eau libre au programme mondial et olympique ; m\^eme milieu qu'un triathlon \\
+V\'elo & R.~Evenepoel (BEL) & Contre-la-montre de 32,4~km en 36:12 (53,7~km/h), champion olympique, Paris 2024 \cite{evenepoel2024} & Parcours quasi plat ; triple champion du monde du chrono (2023, 2024, 2025) \\
+Course & S.~Sawe (KEN) & Marathon en 1:59:30, record du monde, Londres 2026 \cite{sawe2026} & Plus longue distance officielle ; parcours plat \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Le titre mondial 2025 d'Evenepoel (40,6~km \`a 48,9~km/h \`a Kigali) n'est pas retenu car le parcours \'etait vallonn\'e \cite{uci2025}. Deux remarques sur la robustesse de ce choix. D'abord, remplacer un athl\`ete par un autre membre du top~3 mondial modifie les temps de quelques secondes \`a quelques minutes, ce qui est faible devant les \'ecarts entre disciplines. Ensuite, le 10~km de Singapour s'est nag\'e dans une eau \`a 30~$^\circ$C : la r\'ef\'erence de nage est donc plut\^ot prudente.
+
+%======================================================================
+\section{Transferts entre disciplines}
+\label{sec:transferts}
+
+Aucune \'etude ne mesure directement la vitesse d'un champion hors de sa discipline. Nous reconstruisons cette information \`a partir de quatre r\'esultats de la litt\'erature et d'un argument de m\'ecanique.
+
+\begin{enumerate}
+  \item \textbf{V\'elo et course partagent leurs adaptations.} Chez des triathl\`etes \'elites suivis 40 semaines, un effet crois\'e de l'entra\^inement est identifi\'e entre v\'elo et course ($r = 0{,}56$), mais pas avec la natation \cite{millet2002}.
+  \item \textbf{La natation est tr\`es sp\'ecifique.} L'entra\^inement en natation transf\`ere peu de VO$_2$max vers les autres sports, alors que la course est le mode qui transf\`ere le plus \cite{tanaka1994}.
+  \item \textbf{Les nageurs perdent leur avantage hors de l'eau.} Des nageurs atteignent 58,4~ml/kg/min de VO$_2$max en nageant mais 51,3 sur ergom\`etre ; c'est l'inverse chez des triathl\`etes (53,0 contre 68,2) \cite{roels2005}.
+  \item \textbf{Coureurs et cyclistes sont asym\'etriques.} Des coureurs de fond consomment 14\,\% d'oxyg\`ene de plus sur tapis que sur v\'elo, et chaque groupe est plus \'economique dans son propre geste \cite{ijsm1982}. Des cyclistes entra\^in\'es atteignent 62,4~ml/kg/min sur ergom\`etre mais 54,7 sur tapis \cite{ejap}.
+  \item \textbf{Argument m\'ecanique.} \`A v\'elo sur le plat, la r\'esistance est essentiellement a\'erodynamique ($P \propto v^3$), donc $v \propto P^{1/3}$ : un athl\`ete produisant 65\,\% de la puissance d'un cycliste roule encore \`a environ 87\,\% de sa vitesse. En course, la vitesse est \`a peu pr\`es proportionnelle \`a la puissance m\'etabolique utile : le d\'eficit se paie en entier.
+\end{enumerate}
+
+\paragraph{Construction de la matrice.} On note $\tau_{kj}$ la fraction de la vitesse du meilleur sp\'ecialiste de la discipline $j$ que le sp\'ecialiste $k$ atteint sur une m\^eme distance. Les valeurs centrales sont obtenues comme suit (les lois compl\`etes figurent au tableau~\ref{tab:param}).
+\begin{itemize}
+  \item \emph{Coureur \`a v\'elo} ($\tau = 0{,}87$) : VO$_2$ sur v\'elo \`a 88\,\% de sa valeur en course, rendement m\'ecanique plus faible (environ 21\,\% contre 23\,\%), masse plus faible mais surface frontale r\'eduite ; environ 65\,\% de la puissance utile, donc 0,87 en vitesse.
+  \item \emph{Nageur \`a v\'elo} ($\tau = 0{,}84$) : puissance absolue correcte gr\^ace \`a un gabarit lourd, mais rendement et surface frontale d\'efavorables.
+  \item \emph{Cycliste en course} ($\tau = 0{,}74$) : VO$_2$ sur tapis \`a environ 88\,\% de celle sur v\'elo, co\^ut \'energ\'etique de la foul\'ee environ 10\,\% plus \'elev\'e, tendons non adapt\'es aux chocs ; soit un 10~km en environ 34~min~30.
+  \item \emph{Nageur en course} ($\tau = 0{,}56$) : gabarit lourd et faible capacit\'e a\'erobie sp\'ecifique ; soit un marathon autour de 3~h~30.
+  \item \emph{Cycliste et coureur dans l'eau} ($\tau = 0{,}58$ et $0{,}55$) : la technique domine ; un adulte tr\`es endurant mais non nageur tient environ 2:00 \`a 2:15 par 100~m, contre 1:12 pour le meilleur sp\'ecialiste. Le coureur, plus l\'eger et moins flottant, est l\'eg\`erement p\'enalis\'e.
+\end{itemize}
+
+\paragraph{Lien avec les donn\'ees Ironman.} Une pond\'eration tir\'ee des r\'esultats d'Ironman d\'ecrit des triathl\`etes, entra\^in\'es dans les trois disciplines, et non des sp\'ecialistes. Nous l'utilisons comme validation plut\^ot que comme source : l'ordre des corr\'elations observ\'ees (v\'elo, puis course, puis nage loin derri\`ere \cite{frontiers2024}) est coh\'erent avec la matrice retenue.
+
+%======================================================================
+\section{Hypoth\`eses}
+\label{sec:hypotheses}
+
+\begin{enumerate}
+  \item[H1] \textbf{Conditions neutres} : nage en eau calme, sans courant ni combinaison ; v\'elo et course sur parcours plats ; m\'et\'eo temp\'er\'ee.
+  \item[H2] \textbf{Effort individuel} : pas de drafting \`a v\'elo, chacun court comme un contre-la-montre.
+  \item[H3] \textbf{Ordre classique} nage, v\'elo, course ; transitions identiques pour tous, donc neutres dans la comparaison.
+  \item[H4] \textbf{Trois athl\`etes} : le meilleur sp\'ecialiste de chaque discipline ; les triathl\`etes ne servent qu'\`a la validation.
+  \item[H5] \textbf{Loi d'endurance de Riegel} par discipline : $T = a\,d^{\beta}$ avec $\beta$ l\'eg\`erement sup\'erieur \`a 1 \cite{riegel1981}.
+  \item[H6] \textbf{Transfert constant} : $\tau_{kj}$ ne d\'epend pas de la distance.
+  \item[H7] \textbf{Fatigue cumul\'ee commune} : chaque heure d\'ej\`a courue r\'eduit la vitesse d'un facteur $e^{-\gamma}$, avec le m\^eme $\gamma$ pour tous.
+  \item[H8] \textbf{Al\'ea du jour} : \'ecart-type de 2\,\% du temps dans sa discipline, 4\,\% dans les autres.
+  \item[H9] \textbf{Pas de pr\'eparation sp\'ecifique} : les athl\`etes sont compar\'es tels qu'ils sont.
+\end{enumerate}
+
+%======================================================================
+\section{Formulation math\'ematique}
+\label{sec:modele}
+
+\subsection{Ensembles et indices}
+
+\begin{itemize}
+  \item $\J = \{1, 2, 3\}$ : ensemble des disciplines, ordonn\'ees selon l'ordre de course ($1$ = nage, $2$ = v\'elo, $3$ = course \`a pied), index\'ees par $j$ ou $i$.
+  \item $\K = \{1, 2, 3\}$ : ensemble des athl\`etes, index\'es par $k$ ou $l$. L'athl\`ete $k$ est le sp\'ecialiste de la discipline $k$ (nageur, cycliste, coureur).
+  \item Pour $j \in \J$, $\J_{<j} = \{ i \in \J : i < j \}$ d\'esigne les disciplines courues avant $j$.
+\end{itemize}
+
+Toutes les dur\'ees sont exprim\'ees en heures et toutes les distances en kilom\`etres.
+
+%======================================================================
+\subsection{Param\`etres}
+
+\begin{center}
+\begin{tabular}{@{}lll@{}}
+\toprule
+Symbole & Domaine & Signification \\
+\midrule
+$\bar d_j$ & $\R_{>0}$ & distance de l'\'epreuve de r\'ef\'erence de la discipline $j$ \\
+$\bar T_j$ & $\R_{>0}$ & temps du meilleur sp\'ecialiste sur cette \'epreuve \\
+$\beta_j$ & $[1, \infty)$ & exposant d'endurance de Riegel de la discipline $j$ \\
+$\tau_{kj}$ & $(0, 1]$ & vitesse relative de l'athl\`ete $k$ dans la discipline $j$, avec $\tau_{kk} = 1$ \\
+$\gamma$ & $\R_{\ge 0}$ & taux de fatigue (perte relative de vitesse par heure \'ecoul\'ee) \\
+$H$ & $\R_{>0}$ & dur\'ee cible de la course \\
+$d_j^{\min}, d_j^{\max}$ & $\R_{>0}$ & bornes de distance (s\'ecurit\'e, organisation) \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+La matrice $\tau = (\tau_{kj})_{k \in \K, j \in \J}$ est la \emph{matrice de transfert} entre disciplines : $\tau_{kj}$ est la fraction de la vitesse du meilleur sp\'ecialiste de $j$ que l'athl\`ete $k$ atteint sur une m\^eme distance.
+
+%======================================================================
+\subsection{Variables de d\'ecision}
+
+\begin{itemize}
+  \item $d_j \in [d_j^{\min}, d_j^{\max}]$ : distance de la discipline $j \in \J$. On note $d = (d_1, d_2, d_3)$.
+  \item $z \in \R_{\ge 0}$ : \'ecart maximal entre les temps de deux athl\`etes (variable auxiliaire).
+\end{itemize}
+
+%======================================================================
+\subsection{Fonctions de temps}
+
+\begin{definition}[Temps de r\'ef\'erence]
+Le temps du meilleur sp\'ecialiste de la discipline $j$ sur une distance $d_j$ suit la loi de Riegel :
+\begin{equation}
+  \varphi_j(d_j) = \bar T_j \left( \frac{d_j}{\bar d_j} \right)^{\beta_j}, \qquad j \in \J.
+  \label{eq:riegel}
+\end{equation}
+\end{definition}
+
+\begin{definition}[Temps de segment]
+Le temps $t_{kj}(d)$ de l'athl\`ete $k$ sur le segment $j$ est d\'efini r\'ecursivement dans l'ordre de course :
+\begin{equation}
+  t_{kj}(d) = \frac{\varphi_j(d_j)}{\tau_{kj}} \, \exp\!\Big( \gamma \sum_{i \in \J_{<j}} t_{ki}(d) \Big),
+  \qquad k \in \K,\ j \in \J.
+  \label{eq:segment}
+\end{equation}
+Le facteur exponentiel traduit la fatigue : chaque heure d\'ej\`a courue r\'eduit la vitesse d'un facteur $e^{-\gamma}$.
+\end{definition}
+
+\begin{definition}[Temps total]
+\begin{equation}
+  T_k(d) = \sum_{j \in \J} t_{kj}(d), \qquad k \in \K.
+  \label{eq:total}
+\end{equation}
+\end{definition}
+
+\begin{proposition}
+Pour tout $k \in \K$, la fonction $T_k$ est continue et strictement croissante en chacune des variables $d_j$ sur $\R_{>0}^3$.
+\end{proposition}
+
+\begin{proof}
+$\varphi_j$ est continue et strictement croissante car $\bar T_j > 0$ et $\beta_j \geq 1$. Par r\'ecurrence sur $j$, chaque $t_{kj}$ est continue, strictement croissante en $d_j$ et croissante en $d_i$ pour $i < j$, car $\gamma \geq 0$. La somme $T_k$ h\'erite de ces propri\'et\'es.
+\end{proof}
+
+%======================================================================
+\subsection{(P1) Programme d\'eterministe : \'egalit\'e des temps d'arriv\'ee}
+
+Un format est dit \emph{\'equitable au sens d\'eterministe} si les trois sp\'ecialistes terminent dans le m\^eme temps. On le formule comme un programme min-max non lin\'eaire :
+
+\begin{align}
+\text{(P1)} \qquad \min_{d,\, z} \quad & z \label{eq:p1-obj} \\
+\text{s.c.} \quad & T_k(d) - T_l(d) \le z, && \forall\, k, l \in \K,\ k \neq l, \label{eq:p1-ecart} \\
+& \frac{1}{|\K|} \sum_{k \in \K} T_k(d) = H, && \label{eq:p1-duree} \\
+& d_j^{\min} \le d_j \le d_j^{\max}, && \forall\, j \in \J, \label{eq:p1-bornes} \\
+& z \ge 0. && \nonumber
+\end{align}
+
+La contrainte \eqref{eq:p1-ecart} lin\'earise $z \ge \max_{k,l} |T_k - T_l|$. La contrainte \eqref{eq:p1-duree} fixe l'\'echelle du format : sans elle, le probl\`eme admettrait une infinit\'e de solutions de taille diff\'erente.
+
+\begin{remarque}
+Si une solution de valeur $z^\ast = 0$ existe, elle v\'erifie le syst\`eme carr\'e
+\[
+  T_1(d) = T_2(d) = T_3(d) = H,
+\]
+de trois \'equations \`a trois inconnues. C'est le cas pour les param\`etres calibr\'es (section~\ref{sec:calibration}), et la solution est alors obtenue par moindres carr\'es non lin\'eaires sur $\log d$.
+\end{remarque}
+
+%======================================================================
+\subsection{(P2) Programmation lin\'eaire successive}
+
+\`A distances fix\'ees $d^{(n)}$, on d\'efinit l'allure de l'athl\`ete $k$ dans la discipline $j$ :
+\begin{equation}
+  p_{kj}^{(n)} = \frac{t_{kj}\big(d^{(n)}\big)}{d_j^{(n)}} \qquad \text{(h/km)}.
+  \label{eq:allure}
+\end{equation}
+En figeant ces allures, le temps total devient lin\'eaire en $d$ : $T_k(d) \approx \sum_{j} p_{kj}^{(n)} d_j$. On r\'esout alors le programme lin\'eaire suivant.
+
+\begin{align}
+\text{(P2}^{(n)}\text{)} \qquad \min_{d,\, z} \quad & z \\
+\text{s.c.} \quad & \sum_{j \in \J} \big( p_{kj}^{(n)} - p_{lj}^{(n)} \big)\, d_j \le z, && \forall\, k, l \in \K,\ k \neq l, \\
+& \frac{1}{|\K|} \sum_{k \in \K} \sum_{j \in \J} p_{kj}^{(n)} d_j = H, && \\
+& d_j^{\min} \le d_j \le d_j^{\max}, && \forall\, j \in \J, \\
+& z \ge 0. && \nonumber
+\end{align}
+
+\paragraph{Algorithme.}
+\begin{enumerate}
+  \item Initialiser $d^{(0)}$ (par exemple le format Ironman mis \`a l'\'echelle de $H$).
+  \item Pour $n = 0, 1, 2, \dots$ : calculer $p^{(n)}$ par \eqref{eq:allure}, r\'esoudre (P2$^{(n)}$) et noter $d^{(n+1)}$ sa solution.
+  \item Arr\^eter lorsque $\max_{j} \big| d_j^{(n+1)} - d_j^{(n)} \big| / d_j^{(n)} < \varepsilon$.
+\end{enumerate}
+
+Un point fixe $d^\ast$ de cet algorithme v\'erifie $p_{kj}^\ast d_j^\ast = t_{kj}(d^\ast)$, donc les contraintes de (P2) co\"incident avec celles de (P1) en $d^\ast$ : c'est une solution de (P1). En pratique, la convergence est obtenue en une dizaine d'it\'erations pour $\varepsilon = 10^{-6}$.
+
+(P2) compte $|\J| + 1 = 4$ variables et $|\K|(|\K|-1) + 1 = 7$ contraintes, hors bornes.
+
+%======================================================================
+\subsection{(P3) Programme stochastique : \'egalit\'e des probabilit\'es de victoire}
+
+Les param\`etres $\tau$, $\beta$ et $\gamma$ sont incertains, et la performance du jour varie. On introduit un vecteur al\'eatoire
+\[
+  \xi = \big( \tau, \beta, \gamma, \varepsilon \big),
+\]
+o\`u $\varepsilon = (\varepsilon_{kj})$ est un al\'ea multiplicatif de performance, avec $\varepsilon_{kj} \sim \mathcal{N}(1, \sigma_{kj}^2)$ ind\'ependants. Le temps de segment al\'eatoire s'\'ecrit :
+\begin{equation}
+  t_{kj}(d, \xi) = \varepsilon_{kj} \, \frac{\varphi_j(d_j; \beta_j)}{\tau_{kj}} \, \exp\!\Big( \gamma \sum_{i \in \J_{<j}} t_{ki}(d, \xi) \Big),
+\end{equation}
+et $T_k(d, \xi) = \sum_j t_{kj}(d, \xi)$.
+
+\begin{definition}[Probabilit\'e de victoire]
+\begin{equation}
+  W_k(d) = \Prob\Big( T_k(d, \xi) < \min_{l \in \K \setminus \{k\}} T_l(d, \xi) \Big), \qquad k \in \K.
+\end{equation}
+\end{definition}
+
+Un format est dit \emph{\'equitable au sens probabiliste} si $W_k(d) = 1/|\K|$ pour tout $k$. On r\'esout :
+\begin{align}
+\text{(P3)} \qquad \min_{d} \quad & \sum_{k \in \K} \Big( W_k(d) - \frac{1}{|\K|} \Big)^2 + \lambda \left( \frac{\med\big[ \min_{k} T_k(d, \xi) \big]}{H} - 1 \right)^2 \\
+\text{s.c.} \quad & d_j^{\min} \le d_j \le d_j^{\max}, \qquad \forall\, j \in \J, \nonumber
+\end{align}
+o\`u le second terme, de poids $\lambda > 0$, fixe la dur\'ee m\'ediane du vainqueur \`a $H$.
+
+\paragraph{Approximation par moyenne d'\'echantillon.}
+On tire $N$ sc\'enarios ind\'ependants $\xi^{(1)}, \dots, \xi^{(N)}$, conserv\'es fixes pendant toute l'optimisation (nombres al\'eatoires communs), et on remplace $W_k$ par
+\begin{equation}
+  \widehat W_k(d) = \frac{1}{N} \sum_{s=1}^{N} \mathbf{1}\Big\{ k = \arg\min_{l \in \K} T_l\big(d, \xi^{(s)}\big) \Big\}.
+\end{equation}
+$\widehat W_k$ \'etant constante par morceaux, (P3) est r\'esolu par une m\'ethode sans d\'eriv\'ee (Nelder--Mead sur $\log d$), initialis\'ee \`a la solution de (P1).
+
+\paragraph{Lois des param\`etres.}
+Chaque $\tau_{kj}$ ($k \neq j$), $\beta_j$ et $\gamma$ suit une loi triangulaire $\mathrm{Tri}(a, m, b)$ de minimum $a$, de mode $m$ et de maximum $b$ (tableau~\ref{tab:param}). On fixe $\sigma_{kk} = 0{,}02$ et $\sigma_{kj} = 0{,}04$ pour $k \neq j$.
+
+
+%======================================================================
+\section{Calibration}
+\label{sec:calibration}
+
+Les performances de r\'ef\'erence $(\bar d_j, \bar T_j)$ sont celles du tableau~\ref{tab:ref}. L'exposant de course $\beta_3 = 1{,}072$ est calibr\'e sur deux records r\'ecents : le semi-marathon en 56:51 (Y.~Kejelcha, 2026 \cite{kejelcha2026}) et le marathon en 1:59:30, soit $\beta_3 = \ln(7170/3411)/\ln 2$. Faute de deux r\'ef\'erences comparables en nage et en v\'elo, on fixe $\beta_1 = \beta_2 = 1{,}05$ et on teste une plage autour de cette valeur. Le taux de fatigue $\gamma$ est choisi pour qu'un triathl\`ete \'elite courant un marathon apr\`es 4~h~40 d'effort soit environ 15\,\% plus lent qu'\`a frais, ordre de grandeur coh\'erent avec les donn\'ees de Roth (section~\ref{sec:validation}).
+
+\begin{table}[H]
+\centering
+\caption{Param\`etres incertains, lois triangulaires $\mathrm{Tri}(a;\ m;\ b)$.}
+\label{tab:param}
+\begin{tabular}{@{}lccc@{}}
+\toprule
+& $j = 1$ (nage) & $j = 2$ (v\'elo) & $j = 3$ (course) \\
+\midrule
+$\tau_{1j}$ (nageur)   & $1$ & $(0{,}78;\ 0{,}84;\ 0{,}89)$ & $(0{,}48;\ 0{,}56;\ 0{,}64)$ \\
+$\tau_{2j}$ (cycliste) & $(0{,}50;\ 0{,}58;\ 0{,}66)$ & $1$ & $(0{,}66;\ 0{,}74;\ 0{,}82)$ \\
+$\tau_{3j}$ (coureur)  & $(0{,}47;\ 0{,}55;\ 0{,}63)$ & $(0{,}82;\ 0{,}87;\ 0{,}92)$ & $1$ \\
+\midrule
+$\beta_j$ & $(1{,}02;\ 1{,}05;\ 1{,}10)$ & $(1{,}03;\ 1{,}05;\ 1{,}08)$ & $(1{,}06;\ 1{,}072;\ 1{,}08)$ \\
+\midrule
+$\gamma$ (h$^{-1}$) & \multicolumn{3}{c}{$(0{,}02;\ 0{,}035;\ 0{,}05)$} \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Autres valeurs : $d^{\min} = (0{,}75;\ 20;\ 5)$~km, $d^{\max} = (15;\ 250;\ 60)$~km, $\sigma_{kk} = 0{,}02$, $\sigma_{kj} = 0{,}04$ ($k \neq j$), $\lambda = 0{,}05$, $N = 20\,000$.
+
+%======================================================================
+\section{R\'esultats}
+\label{sec:resultats}
+
+\subsection{Les formats actuels ne sont pas \'equitables}
+
+Sur les formats existants, le nageur ne gagne presque jamais (0 \`a 2\,\%) et le coureur l'emporte dans 55 \`a 65\,\% des cas (figure~\ref{fig:proba}). L'avantage du coureur grandit avec la longueur du format, car le cycliste perd davantage sur un marathon que sur un 10~km.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.95\textwidth]{fig1_probabilites.png}
+\caption{Probabilit\'e de victoire de chaque sp\'ecialiste selon le format (20\,000 courses simul\'ees). Distances en km (nage / v\'elo / course).}
+\label{fig:proba}
+\end{figure}
+
+\subsection{Distances \'equitables}
+
+\begin{table}[H]
+\centering
+\caption{Distances \'equitables (km) et format actuel le plus proche.}
+\label{tab:resultats}
+\small
+\begin{tabular}{@{}llrrrl@{}}
+\toprule
+$H$ & Probl\`eme & $d_1$ (nage) & $d_2$ (v\'elo) & $d_3$ (course) & Format actuel \\
+\midrule
+2 h & (P1) = point fixe de (P2) & 2,26 & 36,72 & 9,47 & Olympique : 1,5 / 40 / 10 \\
+    & (P3) & 2,34 & 37,97 & 9,56 & \\
+4 h & (P1) & 4,27 & 70,05 & 17,62 & 70.3 : 1,9 / 90 / 21,1 \\
+8 h & (P1) = point fixe de (P2) & 7,85 & 131,88 & 32,04 & Ironman : 3,8 / 180 / 42,2 \\
+    & (P3) & 8,05 & 135,93 & 32,40 & \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Les solutions d\'eterministe (P1) et stochastique (P3) diff\`erent de moins de 4\,\%. La r\`egle qui s'en d\'egage : \textbf{par rapport aux formats actuels, doubler la nage et r\'eduire le v\'elo et la course d'environ un quart}. Pour un format court, seule la nage change vraiment (de 1,5 \`a 2,3~km).
+
+\subsection{D\'eroul\'e d'une course \'equitable de 8 heures}
+
+\begin{table}[H]
+\centering
+\caption{Temps de segment pour le format \'equitable de 8~h (7,85 / 131,9 / 32,0~km, param\`etres centraux).}
+\label{tab:deroule}
+\begin{tabular}{@{}lrrrr@{}}
+\toprule
+Sp\'ecialiste & Nage & V\'elo & Course & Total \\
+\midrule
+Nageur (Wellbrock)   & 1:33:01 & 3:18:40 & 3:08:19 & 8:00:00 \\
+Cycliste (Evenepoel) & 2:40:22 & 2:53:34 & 2:26:04 & 8:00:00 \\
+Coureur (Sawe)       & 2:49:06 & 3:20:32 & 1:50:22 & 8:00:00 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+La course se lit comme une poursuite : le nageur sort de l'eau avec plus d'une heure d'avance, le cycliste en reprend 25 minutes \`a v\'elo, et le coureur, encore 36 minutes derri\`ere le cycliste au d\'ebut de la course \`a pied, rejoint les deux sur la ligne.
+
+\subsection{Comparaison avec un format \`a dur\'ees \'egales}
+
+Un format o\`u chaque segment prend le m\^eme temps au meilleur sp\'ecialiste donnerait, pour 8~h, 9,3 / 94 / 39,3~km, avec des probabilit\'es de victoire de 40\,\% pour le nageur, 16\,\% pour le cycliste et 44\,\% pour le coureur. Le cycliste y perd, car son avance relative \`a v\'elo est plus faible que celle des deux autres dans leur discipline. Tenir compte des transferts change donc la r\'eponse, pas seulement ses d\'ecimales.
+
+%======================================================================
+\section{Sensibilit\'e et validation}
+
+\subsection{Analyse de sensibilit\'e}
+
+Chaque param\`etre est port\'e seul \`a son minimum puis \`a son maximum, et (P1) est r\'esolu \`a nouveau pour $H = 8$~h. La distance de nage reste comprise entre 5,6 et 11,1~km, mais la distance de v\'elo varie de 48 \`a 192~km (figure~\ref{fig:sensi}).
+
+\begin{itemize}
+  \item Les param\`etres d\'ecisifs sont le niveau en natation du cycliste et du coureur ($\tau_{21}$, $\tau_{31}$), puis le niveau du cycliste en course ($\tau_{23}$) : ils arbitrent le duel cycliste--coureur, donc le rapport v\'elo/course.
+  \item Les exposants de Riegel et la fatigue p\`esent peu (moins de 7~km d'\'ecart sur le v\'elo). Un $\beta_1$ diff\'erent modifie le temps de nage de tous les athl\`etes dans la m\^eme proportion ; la distance s'ajuste et les \'ecarts relatifs sont inchang\'es.
+\end{itemize}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.95\textwidth]{fig2_sensibilite.png}
+\caption{Distance de v\'elo \'equitable (format 8~h) lorsque chaque param\`etre est port\'e seul \`a son minimum ou \`a son maximum.}
+\label{fig:sensi}
+\end{figure}
+
+\subsection{Validation sur un triathl\`ete \'elite}
+\label{sec:validation}
+
+Au Challenge Roth 2026 (sans combinaison, eau \`a 25~$^\circ$C), Sam Laidlow a r\'ealis\'e 46:57 en nage, 3:54:58 \`a v\'elo et 2:36:53 en course \cite{roth2026}. Rapport\'e aux pr\'edictions du mod\`ele pour les sp\'ecialistes frais, cela donne 92,5\,\% de la vitesse de Wellbrock, 93,3\,\% de celle d'Evenepoel et 76,2\,\% de celle de Sawe. Un triathl\`ete \'elite approche donc les sp\'ecialistes en nage et en v\'elo, et l'\'ecart en course refl\`ete surtout la fatigue de 4~h~40 d'effort pr\'ealable, ce qui justifie la pr\'esence du param\`etre $\gamma$.
+
+%======================================================================
+\section{Limites}
+
+\begin{itemize}
+  \item \textbf{La matrice de transfert est estim\'ee, pas mesur\'ee.} Elle repose sur des \'etudes men\'ees sur des athl\`etes entra\^in\'es et non sur les trois champions. C'est la principale faiblesse du mod\`ele.
+  \item \textbf{Transfert constant avec la distance.} Un cycliste qui court 30~km sans y \^etre habitu\'e risque de s'effondrer davantage qu'un coureur ; la fatigue devrait d\'ependre de l'athl\`ete et de la discipline.
+  \item \textbf{Pas de pr\'eparation sp\'ecifique.} Un champion pr\'eparant ce triathlon progresserait surtout dans ses disciplines faibles, ce qui r\'eduirait l'importance de la nage.
+  \item \textbf{Trois individus, pas trois populations.} Les r\'esultats d\'ecrivent un duel entre trois profils et ne disent pas qui gagnerait parmi tous les sp\'ecialistes du monde.
+  \item \textbf{Aspects non mod\'elis\'es} : transitions, ravitaillement, thermor\'egulation et s\'ecurit\'e en eau libre sur 8~km (plus de 2~h~40 dans l'eau pour deux des trois athl\`etes).
+\end{itemize}
+
+%======================================================================
+\section{Conclusion et travaux futurs}
+
+Un triathlon \'equitable entre sp\'ecialistes demande une nage environ deux fois plus longue qu'aujourd'hui (8~km pour un format de 8~h) et un v\'elo et une course raccourcis d'environ un quart. Ce r\'esultat tient sur toute la plage d'hypoth\`eses test\'ee ; le partage exact entre v\'elo et course d\'epend de donn\'ees qui n'existent pas encore. Trois \'etapes renforceraient le mod\`ele, par ordre d'impact :
+\begin{enumerate}
+  \item \textbf{Mesurer la matrice $\tau$} \`a partir de performances crois\'ees r\'eelles : cyclistes et coureurs professionnels ayant particip\'e \`a des triathlons, marathons ou \'epreuves de nage, et nageurs reconvertis. Vingt \`a trente cas suffiraient \`a resserrer les plages du tableau~\ref{tab:param}.
+  \item \textbf{Exploiter les r\'esultats Ironman} : classer les professionnels selon leur meilleur segment et mesurer leurs \'ecarts dans les deux autres, ce qui fournit des bornes sup\'erieures pour les $\tau$ des sp\'ecialistes.
+  \item \textbf{Individualiser la fatigue} par athl\`ete et par discipline, puis remplacer l'analyse un-param\`etre-\`a-la-fois par une analyse globale (indices de Sobol).
+\end{enumerate}
+
+\paragraph{Code.} Le mod\`ele, les figures et les programmes d'optimisation sont disponibles dans le d\'ep\^ot \url{https://github.com/simoensm/triathlon_equitable}.
+
+%======================================================================
+\begin{thebibliography}{99}
+
+\bibitem{wellbrock2025} World Aquatics (2025). \emph{Wellbrock remporte le 10~km des championnats du monde, Singapour 2025}. \url{https://www.worldaquatics.com/news/4314016}
+
+\bibitem{evenepoel2024} UCI (2024). \emph{Olympic Games Paris 2024: Evenepoel takes a new ITT crown}. \url{https://www.uci.org/article/olympic-games-paris-2024-evenepoel-takes-a-new-itt-crown/zVW0wcm5PUqe45Iz9STiL}
+
+\bibitem{uci2025} UCI (2025). \emph{2025 UCI Road World Championships: a historic start powered by Reusser and Evenepoel}.
+
+\bibitem{sawe2026} NBC Sports (2026). \emph{Sabastian Sawe breaks marathon world record in London}. \url{https://www.nbcsports.com/olympics/news/sabastian-sawe-marathon-world-record-london-two-hours}
+
+\bibitem{kejelcha2026} World Athletics (2026). \emph{Kejelcha regains world half marathon record with 56:51 in Buenos Aires}. \url{https://worldathletics.org/news/report/world-half-marathon-record-buenos-aires-2026-yomif-kejelcha}
+
+\bibitem{roth2026} TRI247 (2026). \emph{Challenge Roth 2026 men's results}. \url{https://www.tri247.com/triathlon-news/elite/challenge-roth-2026-results-report-men}
+
+\bibitem{millet2002} Millet, G.~P. et al. (2002). Modelling the transfers of training effects on performance in elite triathletes. \emph{International Journal of Sports Medicine}, 23(1), 55--63.
+
+\bibitem{tanaka1994} Tanaka, H. (1994). Effects of cross-training: transfer of training effects on VO$_2$max between cycling, running and swimming. \emph{Sports Medicine}, 18(5), 330--339.
+
+\bibitem{roels2005} Roels, B., Schmitt, L., Libicz, S., Bentley, D., Richalet, J.-P., Millet, G. (2005). Specificity of VO$_2$max and the ventilatory threshold in free swimming and cycle ergometry: comparison between triathletes and swimmers. \emph{British Journal of Sports Medicine}, 39(12), 965--968.
+
+\bibitem{ijsm1982} Effect of training specificity on maximal treadmill and bicycle ergometer exercise (1982). \emph{International Journal of Sports Medicine}, 3(1), 43--46.
+
+\bibitem{ejap} VO$_2$max of trained cyclists on the treadmill, the velodrome and the bicycle ergometer. \emph{European Journal of Applied Physiology}. \url{https://link.springer.com/doi/10.1007/BF00422167}
+
+\bibitem{frontiers2024} Cycling is the most important predictive split discipline in professional Ironman 70.3 triathletes (2024). \emph{Frontiers in Sports and Active Living}. \url{https://doi.org/10.3389/fspor.2024.1214929}
+
+\bibitem{scirep2023} Split discipline importance in Ironman 70.3 triathletes (2023). \emph{Scientific Reports}. \url{https://doi.org/10.1038/s41598-023-38181-y}
+
+\bibitem{riegel1981} Riegel, P.~S. (1981). Athletic records and human endurance. \emph{American Scientist}, 69(3), 285--290.
+
+\end{thebibliography}
+
+\end{document}
